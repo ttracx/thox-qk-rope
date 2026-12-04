@@ -98,6 +98,18 @@ class ContractTests(unittest.TestCase):
         np.testing.assert_allclose(y[:4], x[:4], atol=1e-6)
         np.testing.assert_allclose(y[4:], x[4:], atol=1e-6)
 
+    def test_per_token_table_when_token_and_head_counts_match(self):
+        # Token 0 keeps its basis; token 1 rotates both heads by 90 degrees.
+        x = np.array([[[1, 0, 5], [2, 0, 6]], [[3, 0, 7], [4, 0, 8]]], dtype=np.float32)
+        cos = np.array([[1, 1], [0, 0]], dtype=np.float32)
+        sin = np.array([[0, 0], [1, 1]], dtype=np.float32)
+        expected = [[[1, 0, 5], [2, 0, 6]], [[0, 3, 7], [0, 4, 8]]]
+        np.testing.assert_array_equal(apply_rope(x, cos, sin), expected)
+
+        # An explicit leading singleton still selects a table indexed by head.
+        by_head = [[[1, 0, 5], [0, 2, 6]], [[3, 0, 7], [0, 4, 8]]]
+        np.testing.assert_array_equal(apply_rope(x, cos[None, ...], sin[None, ...]), by_head)
+
     def test_fused_equals_norm_then_rope(self):
         rng = np.random.default_rng(3)
         q = rng.standard_normal((2, 4, 4, 8)).astype(np.float32)

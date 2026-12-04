@@ -27,6 +27,14 @@ def _as_array(x):
     return a
 
 
+def _is_per_token_table(x_shape, table_shape) -> bool:
+    return (
+        len(x_shape) >= 2
+        and len(table_shape) + 1 == len(x_shape)
+        and tuple(x_shape[:-2]) == tuple(table_shape[:-1])
+    )
+
+
 def layout_heads(x_shape, cos_shape) -> int:
     """Head count for the device kernel's per-token cos/sin table.
 
@@ -34,13 +42,7 @@ def layout_heads(x_shape, cos_shape) -> int:
     token prefix (Qwen3 ``[B, S, H, D]`` with ``[B, S, R]``). Otherwise 1,
     which covers a table that already broadcasts onto every row.
     """
-    x_shape = tuple(x_shape)
-    cos_shape = tuple(cos_shape)
-    if (
-        len(x_shape) >= 2
-        and len(cos_shape) + 1 == len(x_shape)
-        and x_shape[:-2] == cos_shape[:-1]
-    ):
+    if _is_per_token_table(x_shape, cos_shape):
         return int(x_shape[-2])
     return 1
 
@@ -69,7 +71,9 @@ def _align_table(x, table, name: str):
 
     Supported layouts:
 
-    * ``table`` broadcasts onto ``x.shape[:-1] + (R,)``.
+    * An exact per-token table ``[..., R]`` for ``[..., heads, D]`` is
+      shared by every head, even if the number of tokens equals the head count.
+    * Otherwise ``table`` broadcasts onto ``x.shape[:-1] + (R,)``.
     * ``x`` is ``[..., heads, D]`` and ``table`` broadcasts onto
       ``x.shape[:-2] + (R,)`` (Qwen3 pre-transpose: cos is per token,
       shared by every head).
@@ -83,6 +87,8 @@ def _align_table(x, table, name: str):
     if rotary > x.shape[-1]:
         raise ValueError(f"{name} rotary dim {rotary} exceeds head dim {x.shape[-1]}")
     target = x.shape[:-1] + (rotary,)
+    if _is_per_token_table(x.shape, table.shape):
+        return np.broadcast_to(table[..., None, :], target), rotary
     try:
         return np.broadcast_to(table, target), rotary
     except ValueError:
